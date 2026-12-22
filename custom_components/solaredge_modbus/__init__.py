@@ -3,6 +3,7 @@
 import asyncio
 from datetime import timedelta
 import logging
+from math import isfinite
 import operator
 from typing import cast
 
@@ -217,6 +218,19 @@ async def async_migrate_entry(hass, config_entry):
     _LOGGER.info("Migration to version %s successful", config_entry.version)
 
     return True
+
+
+# SunSpec "not implemented" values for 32-bit float registers are NaN or
+# +/-FLT_MAX; energy and power values above this bound are always sentinels.
+MAX_PLAUSIBLE_FLOAT = 1e10
+
+
+def decode_float_or_none(decoder):
+    """Decode a 32-bit float, returning None for sentinel values."""
+    value = decoder.decode_32bit_float()
+    if not isfinite(value) or abs(value) > MAX_PLAUSIBLE_FLOAT:
+        return None
+    return value
 
 
 def validate(value, comparison, against):
@@ -783,8 +797,9 @@ class SolaredgeModbusHub:
                 )
 
             # 0xE002 - 2 - Export control site limit
-            self.modbus_data["export_control_site_limit"] = round(
-                decoder.decode_32bit_float(), 3
+            site_limit = decode_float_or_none(decoder)
+            self.modbus_data["export_control_site_limit"] = (
+                round(site_limit, 3) if site_limit is not None else None
             )
 
             if not has_battery:
@@ -810,13 +825,15 @@ class SolaredgeModbusHub:
                 self.modbus_data["storage_ac_charge_policy"] = storage_ac_charge_policy
 
             # 0xE006 - 2 - storage AC charge limit (kWh or %)
-            self.modbus_data["storage_ac_charge_limit"] = round(
-                decoder.decode_32bit_float(), 3
+            ac_charge_limit = decode_float_or_none(decoder)
+            self.modbus_data["storage_ac_charge_limit"] = (
+                round(ac_charge_limit, 3) if ac_charge_limit is not None else None
             )
 
             # 0xE008 - 2 - storage backup reserved capacity (%)
-            self.modbus_data["storage_backup_reserved"] = round(
-                decoder.decode_32bit_float(), 3
+            backup_reserved = decode_float_or_none(decoder)
+            self.modbus_data["storage_backup_reserved"] = (
+                round(backup_reserved, 3) if backup_reserved is not None else None
             )
 
             # 0xE00A - 1 - storage charge / discharge default mode
@@ -845,13 +862,19 @@ class SolaredgeModbusHub:
                 )
 
             # 0xE00E - 2- storate remote charge limit
-            self.modbus_data["storage_remote_charge_limit"] = round(
-                decoder.decode_32bit_float(), 3
+            remote_charge_limit = decode_float_or_none(decoder)
+            self.modbus_data["storage_remote_charge_limit"] = (
+                round(remote_charge_limit, 3)
+                if remote_charge_limit is not None
+                else None
             )
 
             # 0xE010 - 2- storate remote discharge limit
-            self.modbus_data["storage_remote_discharge_limit"] = round(
-                decoder.decode_32bit_float(), 3
+            remote_discharge_limit = decode_float_or_none(decoder)
+            self.modbus_data["storage_remote_discharge_limit"] = (
+                round(remote_discharge_limit, 3)
+                if remote_discharge_limit is not None
+                else None
             )
 
         return True
